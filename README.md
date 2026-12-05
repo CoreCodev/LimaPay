@@ -1,4 +1,11 @@
-# LimaPay
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo.svg">
+    <img src="assets/logo-claro.svg" alt="Logo de LimaPay" width="96">
+  </picture>
+</p>
+
+<h1 align="center">LimaPay</h1>
 
 Billetera digital para el transporte público de Lima. El pasajero recarga saldo, paga el pasaje escaneando el QR del bus (o escribiendo la placa) y revisa su historial de viajes y recargas.
 
@@ -16,9 +23,11 @@ Para pagar en la demo escribe una placa, por ejemplo `A1T-001` (Metropolitano) o
 
 ## Capturas
 
-| Inicio | Pago | Historial |
+| Móvil (oscuro) | Pago | Móvil (claro) |
 | --- | --- | --- |
-| ![Inicio](docs/inicio.png) | ![Pago](docs/pago.png) | ![Historial](docs/historial.png) |
+| ![Inicio en móvil](docs/inicio-movil.png) | ![Pago con código del bus](docs/pago-movil.png) | ![Inicio en tema claro](docs/inicio-claro.png) |
+
+![Inicio en escritorio](docs/inicio-escritorio.png)
 
 ## Qué hace
 
@@ -28,12 +37,13 @@ Para pagar en la demo escribe una placa, por ejemplo `A1T-001` (Metropolitano) o
 - QR firmados con HMAC: un QR hecho a mano con la placa no es válido sin la clave del sistema.
 - Historial de movimientos, rutas más usadas y alerta de saldo bajo.
 - Recuperación de contraseña con pregunta de seguridad.
+- Diseño responsive con tema oscuro y claro: barra inferior en móvil y menú lateral desde 768 px.
 
 En la versión web la cámara no está disponible: se paga escribiendo la placa. El escaneo con cámara está pensado para la app móvil (`flet build apk`).
 
 ## Tecnologías
 
-Python 3.14 · [Flet](https://flet.dev) (interfaz web, escritorio y móvil) · PostgreSQL (psycopg2) · OpenCV para leer los QR.
+Python 3.14 · [Flet](https://flet.dev) (interfaz web, escritorio y móvil) · PostgreSQL (psycopg2) · OpenCV para leer los QR · tipografía [Lexend](https://www.lexend.com/) (licencia OFL, en `assets/fonts`).
 
 ## Ejecutar en local
 
@@ -59,8 +69,11 @@ Para generar las imágenes QR de todos los buses: `python generador_qrs.py`.
 ```
 main.py              Punto de entrada y navegación
 backend/             Conexión a la BD, acceso a datos (pasajeros, transacciones) y firma de QR
-frontend/views/      Pantallas (login, inicio, escáner, recarga, historial, rutas, perfil)
-frontend/components/ Piezas reutilizables de la interfaz
+frontend/tema/       Colores, espacios y tipografía (única fuente del diseño)
+frontend/core/       Piezas de interfaz reutilizables (tarjetas, botones, campos)
+frontend/views/      Pantallas (login, registro, inicio, pagar, recarga, historial, rutas, perfil)
+frontend/components/ Avisos y fila de movimiento
+assets/              Logo, iconos de la app web y fuente
 database/            Esquema, migración y datos demo
-tests/               Pruebas de contraseñas y QR
+tests/               Pruebas de contraseñas, QR, tarifas y recargas
 ```
