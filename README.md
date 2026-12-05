@@ -4,7 +4,7 @@ Billetera digital para el transporte público de Lima. El pasajero recarga saldo
 
 Proyecto de portafolio: los pagos y recargas son simulados, no se mueve dinero real.
 
-**Demo:** (próximamente)
+**Demo:** https://limapay-vmo2.onrender.com (la primera visita puede tardar ~1 minuto: el servidor gratuito se duerme cuando no se usa)
 
 **Cuenta demo**
 
