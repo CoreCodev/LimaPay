@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import logging
 import os
 import tempfile
 import flet as ft
@@ -10,12 +11,13 @@ from frontend.components.alertas import mostrar_notificacion
 from backend.dao_transacciones import dao_transacciones
 from backend.qr_seguridad import validar_codigo_qr, generar_codigo_qr
 
+logger = logging.getLogger("limapay.scanner")
+
 
 def _leer_qr_desde_archivo(ruta: str) -> str | None:
     import cv2
     imagen = cv2.imread(ruta)
     if imagen is None:
-        print(f"[QR] cv2.imread no pudo leer: {ruta}")
         return None
     detector = cv2.QRCodeDetector()
     texto, _, _ = detector.detectAndDecode(imagen)
@@ -34,8 +36,7 @@ def _leer_qr_desde_bytes(foto_data) -> str | None:
             foto_data = foto_data.split(",", 1)[1]
         try:
             foto_data = base64.b64decode(foto_data)
-        except Exception as e:
-            print(f"[QR] Error decodificando base64: {e}")
+        except Exception:
             return None
     arreglo = np.frombuffer(foto_data, dtype=np.uint8)
     imagen = cv2.imdecode(arreglo, cv2.IMREAD_COLOR)
@@ -63,7 +64,9 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
         text_align=ft.TextAlign.CENTER,
     )
 
-    camara = fc.Camera(width=320, height=280, preview_enabled=True)
+    # El cliente web estándar de Flet no trae la extensión de cámara: en web solo hay ingreso manual.
+    usar_camara = not pagina.web
+    camara = fc.Camera(width=320, height=280, preview_enabled=True) if usar_camara else None
 
     texto_boton = ft.Text("Capturar QR", color="#0A0E1A", weight=ft.FontWeight.BOLD)
     boton_capturar = boton_primario("Capturar QR", degradado=False)
@@ -105,7 +108,6 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
 
     def procesar_contenido_qr(contenido_qr: str):
         validacion = validar_codigo_qr(contenido_qr)
-        print(f"[QR] Validacion: {validacion}")
         if not validacion["valido"]:
             texto_estado.value = validacion["mensaje"]
             texto_estado.color = COLOR_ERROR
@@ -129,7 +131,6 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
         if hasattr(camara, "take_picture"):
             try:
                 resultado_pic = await camara.take_picture()
-                print(f"[QR] take_picture resultado tipo={type(resultado_pic)!r} valor={str(resultado_pic)[:120]!r}")
                 if isinstance(resultado_pic, str) and os.path.exists(resultado_pic):
                     # Devolvió una ruta de archivo
                     contenido_qr = _leer_qr_desde_archivo(resultado_pic)
@@ -140,23 +141,17 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
                 elif isinstance(resultado_pic, (bytes, str)):
                     # Devolvió bytes o base64
                     contenido_qr = _leer_qr_desde_bytes(resultado_pic)
-                else:
-                    print(f"[QR] take_picture tipo inesperado: {type(resultado_pic)}")
             except Exception as ex:
-                print(f"[QR] take_picture error: {type(ex).__name__}: {ex}")
+                logger.warning(f"take_picture: {type(ex).__name__}: {ex}")
 
         elif hasattr(camara, "take_photo"):
             try:
                 foto_data = await camara.take_photo()
                 contenido_qr = _leer_qr_desde_bytes(foto_data)
             except Exception as ex:
-                print(f"[QR] take_photo error: {type(ex).__name__}: {ex}")
+                logger.warning(f"take_photo: {type(ex).__name__}: {ex}")
 
         else:
-            todos = [m for m in dir(camara) if not m.startswith("_")]
-            captura = [m for m in todos if any(k in m.lower() for k in ("take", "captur", "photo", "pic", "snap"))]
-            print(f"[QR] METODOS DE CAPTURA DISPONIBLES: {captura}")
-            print(f"[QR] TODOS LOS METODOS: {todos}")
             boton_capturar.content = texto_boton
             boton_capturar.disabled = False
             texto_estado.value = "Captura no soportada. Usa el ingreso manual."
@@ -173,7 +168,6 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
             pagina.update()
             return
 
-        print(f"[QR] Contenido detectado: {contenido_qr!r}")
         procesar_contenido_qr(contenido_qr)
 
     async def pagar_manual(e):
@@ -198,7 +192,6 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
         await asyncio.sleep(0.5)
         try:
             camaras = await camara.get_available_cameras()
-            print(f"[QR] Camaras: {camaras}")
             if camaras:
                 trasera = next(
                     (c for c in camaras if "back" in str(c).lower() or "rear" in str(c).lower()),
@@ -213,12 +206,15 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
             texto_estado.color = paleta["texto_secundario"]
             pagina.update()
         except Exception as ex:
-            print(f"[QR] Init error: {type(ex).__name__}: {ex}")
+            logger.warning(f"Init camara: {type(ex).__name__}: {ex}")
             texto_estado.value = "Camara no disponible. Usa el ingreso manual."
             texto_estado.color = COLOR_ERROR
             pagina.update()
 
-    pagina.run_task(al_montar)
+    if usar_camara:
+        pagina.run_task(al_montar)
+    else:
+        texto_estado.value = "Escribe la placa del bus (ej. A1T-001) para pagar."
 
     return ft.Container(
         expand=True,
@@ -230,10 +226,9 @@ def vista_scanner(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_v
             scroll=ft.ScrollMode.AUTO,
             controls=[
                 ft.Icon(ft.Icons.QR_CODE_SCANNER, size=40, color=COLOR_PRIMARIO),
-                camara,
-                texto_estado,
-                boton_capturar,
+                *([camara, texto_estado, boton_capturar] if usar_camara else [texto_estado]),
                 ft.Row(
+                    visible=usar_camara,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
                         ft.Container(expand=True, content=ft.Divider(color=paleta["texto_secundario"], thickness=0.5)),
