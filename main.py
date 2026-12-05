@@ -1,3 +1,5 @@
+import os
+
 import flet as ft
 
 from frontend.tema.temas import obtener_paleta, COLOR_PRIMARIO
@@ -120,4 +122,6 @@ def main(pagina: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.run(main, assets_dir="assets")
+    # Modo web: Render (u otro host) indica el puerto en $PORT.
+    ft.run(main, assets_dir="assets", view=ft.AppView.WEB_BROWSER,
+           host="0.0.0.0", port=int(os.getenv("PORT", "8550")))

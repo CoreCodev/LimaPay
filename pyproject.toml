@@ -4,8 +4,9 @@ version = "1.0.0"
 description = "LimaPay - Billetera digital para transporte público en Lima"
 requires-python = ">=3.10"
 dependencies = [
-    "flet>=0.81.0",
+    "flet[web]>=0.81.0",
     "flet-camera",
+    "flet-charts",
     "psycopg2-binary",
     "python-dotenv",
     "opencv-python-headless",
