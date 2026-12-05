@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="LimaPay">
+  <g fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 82V14H58a22 22 0 0 1 0 44H46" stroke="#FBBF24"/>
+    <path d="M32 82V26H58a10 10 0 0 1 0 20H46" stroke="#FAFAFA"/>
+  </g>
+  <g fill="#111111" stroke="#FAFAFA" stroke-width="4">
+    <rect x="40" y="40" width="12" height="24" rx="6"/>
+    <rect x="12" y="76" width="28" height="12" rx="6"/>
+  </g>
+</svg>

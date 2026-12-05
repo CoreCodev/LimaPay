@@ -14,7 +14,13 @@ TARIFA_POR_OPERADOR = {
     7: {"General": "Urbano Tradicional - Directo", "Medio": "Medio - Urbano Tradicional"},
 }
 METODOS_PAGO_VALIDOS = (1, 2, 3, 4)
+MONTO_MINIMO_RECARGA = 5
 MONTO_MAXIMO_RECARGA = 500
+
+
+def tarifa_efectiva(tipo_pasajero: str, medio_verificado: bool | None) -> str:
+    """Un pasajero "Medio" sin verificación aprobada paga tarifa General (anti-fraude)."""
+    return "Medio" if tipo_pasajero == "Medio" and medio_verificado is True else "General"
 
 
 class DAOTransacciones:
@@ -33,13 +39,14 @@ class DAOTransacciones:
             logger.error(f"obtener_saldo billetera_id={billetera_id}: {type(e).__name__}: {e}")
             return {"saldo": -1.0, "saldo_bajo": False}
 
-    def procesar_pago(self, billetera_id: int, placa_bus: str, tipo_pasajero: str = "General",
-                       medio_verificado: bool = True, ruta_id: int = 1, estacion_id: int = 1) -> dict:
-        # Un pasajero "Medio" sin verificación aprobada paga tarifa General (anti-fraude).
-        tipo_efectivo = tipo_pasajero if (tipo_pasajero == "General" or medio_verificado) else "General"
+    def procesar_pago(self, billetera_id: int, placa_bus: str, ruta_id: int = 1, estacion_id: int = 1) -> dict:
 
         sql_bus = "SELECT id, operador_id FROM Buses WHERE placa = %s LIMIT 1;"
-        sql_bloquear = "SELECT saldo_actual, umbral_alerta, estado_activa FROM Billeteras WHERE id = %s FOR UPDATE;"
+        # El tipo de pasajero y su verificación se leen de la BD, no de lo que mande la interfaz.
+        sql_bloquear = """
+            SELECT b.saldo_actual, b.umbral_alerta, b.estado_activa, p.tipo_pasajero, p.medio_pasaje_verificado
+            FROM Billeteras b JOIN Pasajeros p ON p.id = b.pasajero_id WHERE b.id = %s FOR UPDATE OF b;
+        """
         sql_tarifa = "SELECT id, monto FROM Tarifas WHERE tipo_pasajero = %s LIMIT 1;"
         sql_desc = "UPDATE Billeteras SET saldo_actual = saldo_actual - %s WHERE id = %s RETURNING saldo_actual;"
         sql_viaje = "INSERT INTO Viajes (billetera_id, bus_id, ruta_id, tarifa_id, estacion_origen_id) VALUES (%s, %s, %s, %s, %s);"
@@ -57,6 +64,8 @@ class DAOTransacciones:
                 if not fila_billetera or not fila_billetera["estado_activa"]:
                     return {"status": False, "mensaje": "Billetera inactiva."}
                 saldo_actual = float(fila_billetera["saldo_actual"])
+                tipo_pasajero = fila_billetera["tipo_pasajero"]
+                tipo_efectivo = tarifa_efectiva(tipo_pasajero, fila_billetera["medio_pasaje_verificado"])
 
                 nombres_tarifa = TARIFA_POR_OPERADOR.get(operador_id, TARIFA_POR_OPERADOR[3])
                 cur.execute(sql_tarifa, (nombres_tarifa.get(tipo_efectivo, nombres_tarifa["General"]),))
@@ -90,8 +99,9 @@ class DAOTransacciones:
             return {"status": False, "mensaje": "Error de Consistencia"}
 
     def recargar_saldo(self, billetera_id: int, monto: float, metodo_pago_id: int) -> dict:
-        if monto <= 0 or monto > MONTO_MAXIMO_RECARGA:
-            return {"status": False, "mensaje": f"Monto inválido (entre S/.0.01 y S/.{MONTO_MAXIMO_RECARGA})"}
+        if not MONTO_MINIMO_RECARGA <= monto <= MONTO_MAXIMO_RECARGA:
+            return {"status": False,
+                    "mensaje": f"El monto debe estar entre S/ {MONTO_MINIMO_RECARGA} y S/ {MONTO_MAXIMO_RECARGA}"}
         if metodo_pago_id not in METODOS_PAGO_VALIDOS:
             return {"status": False, "mensaje": "Método de pago no válido"}
         sql_recarga = """
@@ -123,8 +133,9 @@ class DAOTransacciones:
             JOIN Estaciones_Paraderos ep ON ep.id = v.estacion_origen_id
             WHERE v.billetera_id = %s
             UNION ALL
-            SELECT r.fecha_hora, 'Recarga Virtual' AS origen, 'App' AS ruta, r.monto_ingresado AS monto
-            FROM Recargas r WHERE r.billetera_id = %s
+            SELECT r.fecha_hora, mp.nombre_tipo_pago AS origen, 'Recarga' AS ruta, r.monto_ingresado AS monto
+            FROM Recargas r JOIN Metodos_Pago mp ON mp.id = r.metodo_pago_id
+            WHERE r.billetera_id = %s
             ORDER BY fecha_hora DESC LIMIT %s;
         """
         try:
@@ -134,6 +145,15 @@ class DAOTransacciones:
                          "ruta": f["ruta"], "monto": float(f["monto"])} for f in cur.fetchall()]
         except Exception as e:
             logger.error(f"obtener_historial: {type(e).__name__}: {e}")
+            return []
+
+    def obtener_metodos_pago(self) -> list:
+        try:
+            with db.obtener_cursor() as cur:
+                cur.execute("SELECT id, nombre_tipo_pago AS nombre FROM Metodos_Pago ORDER BY id;")
+                return cur.fetchall()
+        except Exception as e:
+            logger.error(f"obtener_metodos_pago: {type(e).__name__}: {e}")
             return []
 
     def obtener_rutas_populares(self) -> list:

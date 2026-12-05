@@ -1,100 +1,108 @@
-"""Helpers de UI reutilizados por todas las vistas: campos, botones, tarjetas, layout responsive."""
+"""Piezas de interfaz reutilizadas por todas las vistas. Toman colores y medidas del tema."""
 import flet as ft
-from frontend.tema.temas import COLOR_PRIMARIO, COLOR_PRIMARIO_OSCURO
+
+from frontend.tema.temas import Color, Espacio, Medida, Radio
 
 
-def ancho_responsive(ancho_pagina: float | None, maximo: int = 380, margen: int = 48, minimo: int = 280) -> int:
-    if not ancho_pagina:
-        return maximo
-    return int(max(minimo, min(ancho_pagina - margen, maximo)))
+def logo(pagina: ft.Page, alto: int = Medida.LOGO) -> ft.Image:
+    oscuro = pagina.theme_mode == ft.ThemeMode.DARK
+    return ft.Image(src="logo.svg" if oscuro else "logo-claro.svg", width=alto, height=alto,
+                    semantics_label="Logo de LimaPay")
 
 
-def campo_texto(paleta: dict, label: str, icono=None, **kwargs) -> ft.TextField:
-    return ft.TextField(
-        label=label,
-        prefix_icon=icono,
-        filled=True,
-        border_radius=12,
-        border_color="transparent",
-        focused_border_color=COLOR_PRIMARIO,
-        bgcolor=paleta["campo"],
-        color=paleta["texto_principal"],
+def titulo(texto: str, subtitulo: str | None = None) -> ft.Column:
+    controles = [ft.Text(texto, theme_style=ft.TextThemeStyle.HEADLINE_SMALL)]
+    if subtitulo:
+        controles.append(ft.Text(subtitulo, theme_style=ft.TextThemeStyle.BODY_SMALL))
+    return ft.Column(spacing=Espacio.XS, controls=controles)
+
+
+def tarjeta(controles: list, titulo_seccion: str | None = None, espaciado: int = Espacio.L, **kwargs) -> ft.Container:
+    if titulo_seccion:
+        controles = [ft.Text(titulo_seccion, theme_style=ft.TextThemeStyle.TITLE_MEDIUM), *controles]
+    return ft.Container(
+        bgcolor=Color.TARJETA,
+        border=ft.Border.all(1, Color.BORDE),
+        border_radius=Radio.L,
+        padding=Espacio.XL,
+        content=ft.Column(spacing=espaciado, controls=controles,
+                          horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
         **kwargs,
     )
 
 
-def boton_primario(texto: str, on_click=None, degradado: bool = True) -> ft.Container:
-    contenido = ft.Text(texto, color="#0A0E1A", weight=ft.FontWeight.BOLD)
-    estilo = {"gradient": ft.LinearGradient(colors=[COLOR_PRIMARIO, COLOR_PRIMARIO_OSCURO])} if degradado else {"bgcolor": COLOR_PRIMARIO}
+def campo_dni(**kwargs) -> ft.TextField:
+    return ft.TextField(label="DNI", prefix_icon=ft.Icons.BADGE_OUTLINED, keyboard_type=ft.KeyboardType.NUMBER,
+                        input_filter=ft.InputFilter(regex_string=r"^\d{0,8}$"), **kwargs)
+
+
+def campo_clave(label: str = "Contraseña", **kwargs) -> ft.TextField:
+    return ft.TextField(label=label, prefix_icon=ft.Icons.LOCK_OUTLINE, password=True,
+                        can_reveal_password=True, **kwargs)
+
+
+def limpiar_error(campo: ft.TextField) -> None:
+    """Quita el error del campo en cuanto el usuario vuelve a escribir."""
+    def al_cambiar(e):
+        if campo.error:
+            campo.error = None
+            campo.update()
+    campo.on_change = al_cambiar
+
+
+def boton_primario(texto: str, al_pulsar, icono=None, secundario: bool = False) -> ft.Control:
+    """Botón con estado de carga: se deshabilita y muestra un indicador mientras corre `al_pulsar`."""
+    clase = ft.OutlinedButton if secundario else ft.FilledButton
+    boton = clase(content=texto, icon=icono, height=Medida.TOQUE)
+
+    async def manejar(e):
+        pagina = e.page
+        boton.disabled, boton.content, boton.icon = True, ft.ProgressRing(width=Medida.ICONO_PEQUENO, height=Medida.ICONO_PEQUENO, stroke_width=2), None
+        pagina.update()
+        try:
+            await al_pulsar(e)
+        finally:
+            boton.disabled, boton.content, boton.icon = False, texto, icono
+            pagina.update()
+
+    boton.on_click = manejar
+    return boton
+
+
+def cargando() -> ft.Container:
+    return ft.Container(padding=Espacio.XL, alignment=ft.Alignment.CENTER,
+                        content=ft.ProgressRing(width=Medida.ICONO_GRANDE, height=Medida.ICONO_GRANDE, stroke_width=3))
+
+
+def estado_vacio(icono, texto: str) -> ft.Container:
     return ft.Container(
-        content=contenido,
-        border_radius=12,
-        padding=15,
-        alignment=ft.Alignment.CENTER,
-        ink=True,
-        on_click=on_click,
-        **estilo,
-    )
-
-
-def boton_secundario(texto: str, paleta: dict, on_click=None) -> ft.TextButton:
-    return ft.TextButton(texto, style=ft.ButtonStyle(color=paleta["texto_secundario"]), on_click=on_click)
-
-
-def boton_volver(paleta: dict, datos_pasajero: dict, al_volver_home=None) -> ft.Button:
-    return ft.Button(
-        content=ft.Text("Volver al inicio", color=paleta["texto_secundario"]),
-        on_click=lambda e: al_volver_home(datos_pasajero) if al_volver_home else None,
-    )
-
-
-def en_progreso(boton: ft.Container) -> None:
-    boton.content = ft.ProgressRing(width=18, height=18, color="#0A0E1A", stroke_width=2)
-
-
-def tarjeta_contenedor(paleta: dict, controles: list, ancho: int = 380, espaciado: int = 16,
-                        alineacion_h=ft.CrossAxisAlignment.START) -> ft.Container:
-    return ft.Container(
-        width=ancho,
-        padding=28,
-        border_radius=24,
-        bgcolor=paleta["tarjeta"],
-        content=ft.Column(spacing=espaciado, horizontal_alignment=alineacion_h, controls=controles),
-    )
-
-
-def fondo_pantalla(paleta: dict, contenido, vertical: bool = True, expandir_contenido: bool = False,
-                    alineacion=ft.Alignment.CENTER) -> ft.Container:
-    inicio = ft.Alignment.TOP_CENTER if vertical else ft.Alignment.TOP_LEFT
-    fin = ft.Alignment.BOTTOM_CENTER if vertical else ft.Alignment.BOTTOM_RIGHT
-    return ft.Container(
-        expand=True,
-        alignment=alineacion,
-        padding=20,
-        bgcolor="transparent",
-        content=contenido,
-    )
-
-
-def pantalla_simple(paleta: dict, titulo: str, controles_extra: list, datos_pasajero: dict, al_volver_home=None,
-                     subtitulo: str = None) -> ft.Container:
-    encabezado = [ft.Text(titulo, size=24, weight=ft.FontWeight.BOLD, color=paleta["texto_principal"])]
-    if subtitulo:
-        encabezado.append(ft.Text(subtitulo, size=14, color=paleta["texto_secundario"]))
-    return ft.Container(
-        expand=True,
-        padding=20,
-        bgcolor="transparent",
-        content=ft.Column(controls=[
-            *encabezado,
-            *controles_extra,
-            ft.Container(content=boton_volver(paleta, datos_pasajero, al_volver_home), alignment=ft.Alignment.CENTER),
+        padding=Espacio.XXL, alignment=ft.Alignment.CENTER,
+        content=ft.Column(horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=Espacio.S, controls=[
+            ft.Icon(icono, size=Medida.ICONO_GRANDE, color=Color.TEXTO_SUAVE),
+            ft.Text(texto, theme_style=ft.TextThemeStyle.BODY_SMALL, text_align=ft.TextAlign.CENTER),
         ]),
     )
 
 
-def aplicar_resize(pagina: ft.Page, control, maximo: int = 380, margen: int = 48, minimo: int = 280, attr: str = "width"):
-    def manejador(e):
-        setattr(control, attr, ancho_responsive(pagina.width, maximo, margen, minimo))
-        pagina.update()
-    pagina.on_resized = manejador
+def insignia(texto: str, color=Color.PRIMARIO, icono=None) -> ft.Container:
+    """Etiqueta pequeña con fondo tenue del mismo color (estado, conteos)."""
+    contenido = ft.Text(texto, theme_style=ft.TextThemeStyle.LABEL_MEDIUM, color=color)
+    if icono:
+        contenido = ft.Row(tight=True, spacing=Espacio.XS,
+                           controls=[ft.Icon(icono, size=Medida.ICONO_PEQUENO, color=color), contenido])
+    return ft.Container(content=contenido, bgcolor=ft.Colors.with_opacity(0.14, color),
+                        border_radius=Radio.M, padding=ft.Padding.symmetric(horizontal=Espacio.M, vertical=Espacio.XS))
+
+
+def placa_numero(numero: int) -> ft.Container:
+    """Número sobre placa ámbar, como en la señalética de las rutas."""
+    lado = Medida.TOQUE - Espacio.S
+    return ft.Container(width=lado, height=lado, border_radius=Radio.M, bgcolor=Color.PRIMARIO,
+                        alignment=ft.Alignment.CENTER,
+                        content=ft.Text(str(numero), theme_style=ft.TextThemeStyle.TITLE_LARGE,
+                                        color=Color.SOBRE_PRIMARIO))
+
+
+def soles(monto: float, con_signo: bool = False) -> str:
+    signo = ("+" if monto > 0 else "−") if con_signo else ""
+    return f"{signo}S/ {abs(monto):.2f}"

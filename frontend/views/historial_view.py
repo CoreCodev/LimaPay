@@ -1,29 +1,28 @@
+import asyncio
+
 import flet as ft
-from frontend.tema.temas import COLOR_PRIMARIO, obtener_paleta
-from frontend.core.ui import pantalla_simple
-from frontend.components.tarjeta_movimiento import crear_fila_historial
+
 from backend.dao_transacciones import dao_transacciones
+from frontend.components.tarjeta_movimiento import fila_movimiento
+from frontend.core.ui import cargando, estado_vacio, tarjeta, titulo
+from frontend.tema.temas import Espacio
+
+LIMITE_HISTORIAL = 20
 
 
-def vista_historial(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_volver_home=None) -> ft.Container:
-    paleta = obtener_paleta(modo_oscuro)
-    billetera_id = datos_pasajero.get("billetera_id")
-
-    lista_movimientos = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
-    progreso = ft.ProgressRing(color=COLOR_PRIMARIO)
+def vista_historial(pagina: ft.Page, sesion: dict, navegar) -> ft.Control:
+    lista = ft.ResponsiveRow(spacing=Espacio.XL, run_spacing=0, controls=[cargando()])
 
     async def cargar_datos():
-        movimientos = dao_transacciones.obtener_historial(billetera_id, limite=15)
-        progreso.visible = False
-        if not movimientos:
-            lista_movimientos.controls = [ft.Container(
-                padding=40, alignment=ft.Alignment.CENTER,
-                content=ft.Text("Aún no tienes movimientos", color=paleta["texto_secundario"], italic=True),
-            )]
-        else:
-            lista_movimientos.controls = [crear_fila_historial(item, modo_oscuro) for item in movimientos]
+        movimientos = await asyncio.to_thread(dao_transacciones.obtener_historial,
+                                              sesion["billetera_id"], LIMITE_HISTORIAL)
+        lista.controls = ([ft.Container(col={"lg": 6}, content=fila_movimiento(m)) for m in movimientos]
+                          or [estado_vacio(ft.Icons.RECEIPT_LONG_OUTLINED, "Aún no tienes movimientos.")])
         pagina.update()
 
     pagina.run_task(cargar_datos)
 
-    return pantalla_simple(paleta, "Historial de Movimientos", [progreso, lista_movimientos], datos_pasajero, al_volver_home)
+    return ft.Column(spacing=Espacio.XL, controls=[
+        titulo("Historial", f"Tus últimos {LIMITE_HISTORIAL} viajes y recargas."),
+        tarjeta([lista], espaciado=0),
+    ])

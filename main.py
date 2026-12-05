@@ -2,124 +2,116 @@ import os
 
 import flet as ft
 
-from frontend.tema.temas import obtener_paleta, COLOR_PRIMARIO
-from frontend.views.login_view import vista_login
-from frontend.views.register_view import vista_register
-from frontend.views.recuperar_clave_view import vista_recuperar_clave
-from frontend.views.home_view import vista_home
-from frontend.views.scanner_view import vista_scanner
-from frontend.views.recarga_view import vista_recarga
-from frontend.views.historial_view import vista_historial
-from frontend.views.dashboard_view import vista_dashboard
-from frontend.views.perfil_view import vista_perfil
 from backend import qr_seguridad
+from frontend.core.ui import logo
+from frontend.tema.temas import ARCHIVO_FUENTE, DURACION, FUENTE, Color, Espacio, Medida, construir_tema
+from frontend.views.historial_view import vista_historial
+from frontend.views.inicio_view import vista_inicio
+from frontend.views.login_view import vista_login
+from frontend.views.pagar_view import vista_pagar
+from frontend.views.perfil_view import vista_perfil
+from frontend.views.recarga_view import vista_recarga
+from frontend.views.recuperar_clave_view import vista_recuperar_clave
+from frontend.views.registro_view import vista_registro
+from frontend.views.rutas_view import vista_rutas
+
+# Pantallas sin sesión: formulario centrado, sin menú.
+VISTAS_PUBLICAS = {"login": vista_login, "registro": vista_registro, "recuperar": vista_recuperar_clave}
+VISTAS_PRIVADAS = {"inicio": vista_inicio, "rutas": vista_rutas, "pagar": vista_pagar,
+                   "historial": vista_historial, "perfil": vista_perfil, "recarga": vista_recarga}
+# (ruta, etiqueta, icono, icono activo) del menú principal
+MENU = [
+    ("inicio", "Inicio", ft.Icons.HOME_OUTLINED, ft.Icons.HOME),
+    ("rutas", "Rutas", ft.Icons.MAP_OUTLINED, ft.Icons.MAP),
+    ("pagar", "Pagar", ft.Icons.QR_CODE_SCANNER_OUTLINED, ft.Icons.QR_CODE_SCANNER),
+    ("historial", "Historial", ft.Icons.RECEIPT_LONG_OUTLINED, ft.Icons.RECEIPT_LONG),
+    ("perfil", "Perfil", ft.Icons.PERSON_OUTLINE, ft.Icons.PERSON),
+]
+RUTAS_MENU = [ruta for ruta, *_ in MENU]
 
 
 def main(pagina: ft.Page):
     pagina.title = "LimaPay"
     pagina.padding = 0
-    pagina.window.width = 420
-    pagina.window.height = 800
-    pagina.window.min_width = 360
+    pagina.fonts = {FUENTE: ARCHIVO_FUENTE}
+    pagina.theme, pagina.dark_theme = construir_tema(oscuro=False), construir_tema(oscuro=True)
+    pagina.theme_mode = ft.ThemeMode.DARK
 
-    estado = {"oscuro": True, "ruta": "login", "datos_pasajero": None}
+    estado = {"ruta": "login", "sesion": None}
 
-    boton_tema = ft.IconButton(icon=ft.Icons.LIGHT_MODE_OUTLINED, icon_color=COLOR_PRIMARIO,
-                                tooltip="Cambiar tema", on_click=lambda e: alternar_tema())
-    titulo_barra = ft.Text("LimaPay", weight=ft.FontWeight.BOLD)
-    pagina.appbar = ft.AppBar(title=titulo_barra, center_title=False, actions=[boton_tema])
+    def navegar(ruta: str, **cambios):
+        estado.update(cambios, ruta=ruta)
+        pintar()
 
-    # --- NUEVO: BARRA DE NAVEGACIÓN INFERIOR (Flet 0.81) ---
-    barra_navegacion = ft.NavigationBar(
-        selected_index=0,
-        on_change=lambda e: navegar(["home", "dashboard", "scanner", "historial", "perfil"][e.control.selected_index], datos_pasajero=estado["datos_pasajero"]),
-        destinations=[
-                  ft.NavigationBarDestination(icon=ft.Icons.HOME_OUTLINED, selected_icon=ft.Icons.HOME, label="Inicio"),
-            ft.NavigationBarDestination(icon=ft.Icons.MAP_OUTLINED, selected_icon=ft.Icons.MAP, label="Rutas"),
-            ft.NavigationBarDestination(icon=ft.Icons.QR_CODE_SCANNER_OUTLINED, selected_icon=ft.Icons.QR_CODE_SCANNER, label="Escanear"),
-            ft.NavigationBarDestination(icon=ft.Icons.HISTORY_OUTLINED, selected_icon=ft.Icons.HISTORY, label="Historial"),
-            ft.NavigationBarDestination(icon=ft.Icons.PERSON_OUTLINE, selected_icon=ft.Icons.PERSON, label="Perfil"),
-        ]
-    )
+    def al_elegir_menu(e):
+        navegar(RUTAS_MENU[e.control.selected_index])
 
-    # ---------- Navegación ----------
-    def navegar(ruta: str, **datos):
-        estado["ruta"] = ruta
-        estado.update(datos)
-        repintar()
+    def alternar_tema(e):
+        oscuro = pagina.theme_mode == ft.ThemeMode.DARK
+        pagina.theme_mode = ft.ThemeMode.LIGHT if oscuro else ft.ThemeMode.DARK
+        pintar()  # vuelve a dibujar para cambiar el logo al de este tema
 
-    def ir_a_login(e=None):
-        navegar("login", datos_pasajero=None)
+    # ---------- Barra superior ----------
+    marca = ft.Row(spacing=Espacio.S)
+    boton_tema = ft.IconButton(on_click=alternar_tema)
+    # El semantics_label del icono da nombre accesible al botón (el tooltip no lo hace).
+    boton_salir = ft.IconButton(icon=ft.Icon(ft.Icons.LOGOUT, semantics_label="Cerrar sesión"), tooltip="Cerrar sesión",
+                                on_click=lambda e: navegar("login", sesion=None))
+    pagina.appbar = ft.AppBar(title=marca, actions=[boton_tema, boton_salir],
+                              actions_padding=ft.Padding.only(right=Espacio.S))
 
-    def ir_a_home(datos_pasajero: dict):
-        navegar("home", datos_pasajero=datos_pasajero)
+    # ---------- Menú: barra inferior en móvil, riel lateral desde tableta ----------
+    barra = ft.NavigationBar(on_change=al_elegir_menu, destinations=[
+        ft.NavigationBarDestination(icon=icono, selected_icon=activo, label=etiqueta)
+        for _, etiqueta, icono, activo in MENU])
+    riel = ft.NavigationRail(on_change=al_elegir_menu, label_type=ft.NavigationRailLabelType.ALL,
+                             group_alignment=-1, destinations=[
+        ft.NavigationRailDestination(icon=icono, selected_icon=activo, label=etiqueta)
+        for _, etiqueta, icono, activo in MENU])
+    separador_riel = ft.VerticalDivider(width=1)
 
-    # ---------- Tema ----------
-    def alternar_tema():
-        estado["oscuro"] = not estado["oscuro"]
-        repintar()
+    transicion = ft.AnimatedSwitcher(content=ft.Container(), duration=DURACION, reverse_duration=DURACION,
+                                     transition=ft.AnimatedSwitcherTransition.FADE)
+    area = ft.Column(expand=True, scroll=ft.ScrollMode.AUTO, horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                     controls=[transicion])
+    pagina.add(ft.Row(expand=True, spacing=0, vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                      controls=[riel, separador_riel, area]))
 
-    # ---------- Mapa de rutas: ruta -> función constructora de vista ----------
-    def construir_vista():
-        dp = estado["datos_pasajero"]
-        oscuro = estado["oscuro"]
-        rutas = {
-            "login": lambda: vista_login(pagina, oscuro, al_iniciar_sesion=ir_a_home,
-                                          al_ir_registro=lambda: navegar("registro"),
-                                          al_ir_recuperar=lambda: navegar("recuperar")),
-            "registro": lambda: vista_register(pagina, oscuro, al_registro_exitoso=ir_a_login, al_volver_login=ir_a_login),
-            "recuperar": lambda: vista_recuperar_clave(pagina, oscuro, al_volver_login=ir_a_login),
-            "home": lambda: vista_home(
-                pagina, oscuro, dp, al_cerrar_sesion=ir_a_login,
-                al_ir_scanner=lambda: navegar("scanner"), al_ir_recarga=lambda: navegar("recarga"),
-                al_ir_historial=lambda: navegar("historial"), al_ir_dashboard=lambda: navegar("dashboard"),
-                al_ir_perfil=lambda: navegar("perfil"),
-            ),
-            "scanner": lambda: vista_scanner(pagina, oscuro, dp, al_volver_home=ir_a_home),
-            "recarga": lambda: vista_recarga(pagina, oscuro, dp, al_volver_home=ir_a_home),
-            "historial": lambda: vista_historial(pagina, oscuro, dp, al_volver_home=ir_a_home),
-            "dashboard": lambda: vista_dashboard(pagina, oscuro, dp, al_volver_home=ir_a_home),
-            "perfil": lambda: vista_perfil(pagina, oscuro, dp, al_volver_home=ir_a_home),
-        }
-        return rutas[estado["ruta"]]()
-
-    # ---------- Motor de redibujado ----------
-    def repintar():
-        paleta = obtener_paleta(estado["oscuro"])
-        
-        # --- NUEVO: FONDO DEGRADADO GLOBAL PREMIUM ---
-        pagina.decoration = ft.BoxDecoration(
-            gradient=ft.LinearGradient(
-                begin=ft.Alignment.TOP_LEFT,
-                end=ft.Alignment.BOTTOM_RIGHT,
-                colors=[
-                    paleta["fondo_inicio"],
-                    "#1A2942" if estado["oscuro"] else "#E2E8F4",
-                    paleta["fondo_fin"]
-                ],
-            )
-        )
-        pagina.bgcolor = "transparent"
-        pagina.appbar.bgcolor = "transparent" 
-        
-        titulo_barra.color = paleta["texto_principal"]
-        boton_tema.icon = ft.Icons.LIGHT_MODE_OUTLINED if estado["oscuro"] else ft.Icons.DARK_MODE_OUTLINED
-
-        # --- LOGICA DE LA BARRA INFERIOR ---
-        rutas_con_barra = ["home", "dashboard", "scanner", "historial", "perfil"]
-        if estado["ruta"] in rutas_con_barra:
-            barra_navegacion.bgcolor = paleta["tarjeta"]
-            barra_navegacion.indicator_color = "#22E0A640"
-            barra_navegacion.selected_index = rutas_con_barra.index(estado["ruta"])
-            pagina.navigation_bar = barra_navegacion
-        else:
-            pagina.navigation_bar = None
-        
-        pagina.controls.clear()
-        pagina.add(construir_vista())
+    def acomodar(e=None):
+        """Ajusta menú y márgenes al ancho actual sin reconstruir la vista."""
+        ancho = pagina.width or 0
+        con_menu = estado["sesion"] is not None
+        lateral = ancho >= Medida.TABLETA
+        riel.visible = separador_riel.visible = con_menu and lateral
+        pagina.navigation_bar = barra if con_menu and not lateral else None
+        margen = Espacio.XXL if ancho >= Medida.ESCRITORIO else Espacio.XL if lateral else Espacio.L
+        transicion.content.padding = ft.Padding.symmetric(horizontal=margen, vertical=Espacio.XL)
         pagina.update()
 
-    repintar()
+    def pintar():
+        ruta, sesion = estado["ruta"], estado["sesion"]
+        if sesion is None and ruta not in VISTAS_PUBLICAS:
+            ruta = estado["ruta"] = "login"
+        oscuro = pagina.theme_mode == ft.ThemeMode.DARK
+        boton_tema.tooltip = "Usar tema claro" if oscuro else "Usar tema oscuro"
+        boton_tema.icon = ft.Icon(ft.Icons.LIGHT_MODE_OUTLINED if oscuro else ft.Icons.DARK_MODE_OUTLINED,
+                                  semantics_label=boton_tema.tooltip)
+        boton_salir.visible = marca.visible = sesion is not None  # el login ya muestra la marca en grande
+        marca.controls = [logo(pagina), ft.Text("LimaPay", theme_style=ft.TextThemeStyle.TITLE_LARGE)]
+
+        # "recarga" no está en el menú: se resalta Inicio, desde donde se llega.
+        indice = RUTAS_MENU.index(ruta) if ruta in RUTAS_MENU else 0
+        barra.selected_index = riel.selected_index = indice
+
+        publica = ruta in VISTAS_PUBLICAS
+        vista = (VISTAS_PUBLICAS if publica else VISTAS_PRIVADAS)[ruta](pagina, sesion, navegar)
+        # La clave por ruta hace que AnimatedSwitcher anime el cambio de pantalla.
+        transicion.content = ft.Container(key=ruta, content=vista,
+                                          max_width=Medida.ANCHO_FORM if publica else Medida.ANCHO_MAX)
+        acomodar()
+
+    pagina.on_resize = acomodar
+    pintar()
 
 
 if __name__ == "__main__":

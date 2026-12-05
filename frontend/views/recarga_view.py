@@ -1,71 +1,88 @@
+import asyncio
+
 import flet as ft
-from frontend.tema.temas import COLOR_PRIMARIO, obtener_paleta
-from frontend.core.ui import campo_texto, boton_primario, boton_volver, en_progreso
-from frontend.components.alertas import mostrar_notificacion
-from backend.dao_transacciones import dao_transacciones
 
-LOGOS_METODO_PAGO = {"1": "logo-yape.webp", "2": "logo-plin.webp", "3": "logo-visa.png", "4": "logo-efectivo.webp"}
-MONTO_MINIMO = 5
+from backend.dao_transacciones import MONTO_MAXIMO_RECARGA, MONTO_MINIMO_RECARGA, dao_transacciones
+from frontend.components.alertas import mostrar_aviso
+from frontend.core.ui import boton_primario, cargando, limpiar_error, soles, tarjeta, titulo
+from frontend.tema.temas import Color, Espacio, Medida, Radio
+
+# Icono por nombre del método (tabla Metodos_Pago); los nuevos usan el genérico.
+ICONOS_METODO = {
+    "Yape": ft.Icons.PHONE_IPHONE,
+    "Plin": ft.Icons.PHONE_ANDROID,
+    "Tarjeta Visa/Mastercard": ft.Icons.CREDIT_CARD,
+    "Agente Físico": ft.Icons.STOREFRONT_OUTLINED,
+}
 
 
-def vista_recarga(pagina: ft.Page, modo_oscuro: bool, datos_pasajero: dict, al_volver_home=None) -> ft.Container:
-    paleta = obtener_paleta(modo_oscuro)
-    billetera_id = datos_pasajero.get("billetera_id")
-
-    campo_monto = campo_texto(paleta, "Monto (S/)", ft.Icons.ATTACH_MONEY, keyboard_type=ft.KeyboardType.NUMBER)
-    logo_pago = ft.Image(src="logo-yape.webp", width=70, height=70, fit="contain")
-
-    estilo_radio = ft.TextStyle(color=paleta["texto_principal"])
-    grupo_metodos = ft.RadioGroup(
-        content=ft.Column([
-            ft.Radio(value="1", label="Yape", label_style=estilo_radio),
-            ft.Radio(value="2", label="Plin", label_style=estilo_radio),
-            ft.Radio(value="3", label="Tarjeta Visa/Mastercard", label_style=estilo_radio),
-            ft.Radio(value="4", label="Agente Físico", label_style=estilo_radio),
+def _opcion_metodo(metodo: dict) -> ft.Container:
+    return ft.Container(
+        border=ft.Border.all(1, Color.BORDE), border_radius=Radio.M,
+        padding=ft.Padding.only(left=Espacio.XS, right=Espacio.L),
+        content=ft.Row(spacing=Espacio.XS, controls=[
+            ft.Radio(value=str(metodo["id"]), label=metodo["nombre"], expand=True),
+            ft.Icon(ICONOS_METODO.get(metodo["nombre"], ft.Icons.PAYMENTS_OUTLINED),
+                    size=Medida.ICONO_PEQUENO, color=Color.TEXTO_SUAVE),
         ]),
-        value="1",
-        on_change=lambda e: (setattr(logo_pago, "src", LOGOS_METODO_PAGO.get(e.control.value, "logo-yape.webp")), pagina.update()),
     )
 
-    texto_boton = ft.Text("Confirmar Recarga", color="#0A0E1A", weight=ft.FontWeight.BOLD)
-    boton_recargar = boton_primario("Confirmar Recarga", degradado=False)
-    boton_recargar.content = texto_boton
 
-    async def manejar_recarga(e):
+def vista_recarga(pagina: ft.Page, sesion: dict, navegar) -> ft.Control:
+    campo_monto = ft.TextField(
+        label="Monto", prefix="S/ ", prefix_icon=ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED,
+        helper=f"Entre S/ {MONTO_MINIMO_RECARGA} y S/ {MONTO_MAXIMO_RECARGA}",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        input_filter=ft.InputFilter(regex_string=r"^\d*\.?\d{0,2}$"),
+    )
+    limpiar_error(campo_monto)
+    grupo_metodos = ft.RadioGroup(content=cargando())
+    texto_saldo = ft.Text("S/ --.--", theme_style=ft.TextThemeStyle.DISPLAY_SMALL)
+
+    async def cargar_datos():
+        metodos, info = await asyncio.gather(
+            asyncio.to_thread(dao_transacciones.obtener_metodos_pago),
+            asyncio.to_thread(dao_transacciones.obtener_saldo, sesion["billetera_id"]),
+        )
+        grupo_metodos.content = ft.Column(spacing=Espacio.S, controls=[_opcion_metodo(m) for m in metodos])
+        grupo_metodos.value = str(metodos[0]["id"]) if metodos else None
+        if info["saldo"] >= 0:  # -1 indica error al leer el saldo
+            texto_saldo.value = soles(info["saldo"])
+        pagina.update()
+
+    pagina.run_task(cargar_datos)
+
+    async def recargar(e):
         try:
             monto = float(campo_monto.value)
-            if monto < MONTO_MINIMO:
-                mostrar_notificacion(pagina, f"El monto mínimo es S/ {MONTO_MINIMO}.", tipo="error")
-                return
-        except (ValueError, TypeError):
-            mostrar_notificacion(pagina, "Ingresa un número válido.", tipo="error")
+        except (TypeError, ValueError):
+            monto = 0
+        if not MONTO_MINIMO_RECARGA <= monto <= MONTO_MAXIMO_RECARGA:
+            campo_monto.error = f"Ingresa un monto entre S/ {MONTO_MINIMO_RECARGA} y S/ {MONTO_MAXIMO_RECARGA}"
             return
+        if not grupo_metodos.value:
+            mostrar_aviso(pagina, "Elige un método de pago")
+            return
+        resultado = await asyncio.to_thread(dao_transacciones.recargar_saldo, sesion["billetera_id"],
+                                            monto, int(grupo_metodos.value))
+        if not resultado["status"]:
+            mostrar_aviso(pagina, resultado.get("mensaje", "No se pudo recargar"))
+            return
+        campo_monto.value = ""
+        texto_saldo.value = soles(resultado["nuevo_saldo"])
+        mostrar_aviso(pagina, f"Recarga exitosa. Nuevo saldo: {soles(resultado['nuevo_saldo'])}", "exito")
 
-        en_progreso(boton_recargar)
-        pagina.update()
-
-        resultado = dao_transacciones.recargar_saldo(billetera_id, monto, int(grupo_metodos.value))
-        boton_recargar.content = texto_boton
-
-        if resultado["status"]:
-            mostrar_notificacion(pagina, resultado["mensaje"], tipo="exito")
-            campo_monto.value = ""
-        else:
-            mostrar_notificacion(pagina, resultado.get("mensaje", "Error en la recarga."), tipo="error")
-        pagina.update()
-
-    boton_recargar.on_click = manejar_recarga
-
-    tarjeta = ft.Container(
-        width=380, padding=28, border_radius=24, bgcolor=paleta["tarjeta"],
-        content=ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.CENTER, controls=[
-            ft.Text("Recargar Saldo", size=28, weight=ft.FontWeight.BOLD, color=paleta["texto_principal"]),
-            ft.Text("Selecciona tu método y monto:", size=14, color=paleta["texto_secundario"]),
-            campo_monto,
-            ft.Row([logo_pago, grupo_metodos], alignment=ft.MainAxisAlignment.START),
-            boton_recargar,
-            boton_volver(paleta, datos_pasajero, al_volver_home),
+    return ft.Column(spacing=Espacio.XL, controls=[
+        titulo("Recargar saldo", "Los pagos son simulados: no se mueve dinero real."),
+        ft.ResponsiveRow(spacing=Espacio.XL, run_spacing=Espacio.XL, controls=[
+            ft.Container(col={"md": 5}, content=tarjeta(espaciado=Espacio.S, controles=[
+                ft.Text("Saldo actual", theme_style=ft.TextThemeStyle.BODY_SMALL), texto_saldo,
+            ])),
+            ft.Container(col={"md": 7}, content=tarjeta([
+                campo_monto,
+                ft.Text("Método de pago", theme_style=ft.TextThemeStyle.LABEL_MEDIUM),
+                grupo_metodos,
+                boton_primario("Confirmar recarga", recargar, ft.Icons.ADD_CARD),
+            ])),
         ]),
-    )
-
-    return ft.Container(expand=True, alignment=ft.Alignment.CENTER, padding=20, bgcolor="transparent", content=tarjeta)
+    ])

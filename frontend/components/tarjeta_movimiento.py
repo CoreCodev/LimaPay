@@ -1,29 +1,29 @@
 import flet as ft
-from frontend.tema.temas import COLOR_ERROR, COLOR_EXITO, obtener_paleta
+
+from frontend.core.ui import soles
+from frontend.tema.temas import Color, Espacio, Medida
 
 
-def crear_fila_historial(item: dict, modo_oscuro: bool) -> ft.Container:
-    paleta = obtener_paleta(modo_oscuro)
+def fila_movimiento(item: dict) -> ft.Container:
+    """Un viaje (débito) o una recarga (ingreso) del historial."""
     es_ingreso = item["monto"] > 0
-    color_monto = COLOR_EXITO if es_ingreso else COLOR_ERROR
-    icono = ft.Icons.ACCOUNT_BALANCE_WALLET if es_ingreso else ft.Icons.DIRECTIONS_BUS
-    color_icono = COLOR_EXITO if es_ingreso else paleta["texto_secundario"]
-
     return ft.Container(
-        padding=20,
-        border_radius=14,
-        bgcolor=paleta["tarjeta"],
-        content=ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Row(expand=True, spacing=12, controls=[
-                    ft.Icon(icono, color=color_icono, size=20),
-                    ft.Column(expand=True,spacing=2, controls=[
-                        ft.Text(item["ruta"], size=14, weight=ft.FontWeight.W_600, color=paleta["texto_principal"]),
-                        ft.Text(f'{item["origen"]} · {item["fecha_hora"]}', size=11, color=paleta["texto_secundario"]),
-                    ]),
-                ]),
-                ft.Text(f'{"+" if es_ingreso else ""}S/ {abs(item["monto"]):.2f}', size=14, weight=ft.FontWeight.BOLD, color=color_monto),
-            ],
-        ),
+        padding=ft.Padding.symmetric(vertical=Espacio.M),
+        content=ft.Row(spacing=Espacio.M, controls=[
+            ft.Container(
+                width=Medida.TOQUE - Espacio.S, height=Medida.TOQUE - Espacio.S, border_radius=Medida.TOQUE,
+                bgcolor=Color.ELEVADO, alignment=ft.Alignment.CENTER,
+                content=ft.Icon(ft.Icons.ADD_CARD if es_ingreso else ft.Icons.DIRECTIONS_BUS_OUTLINED,
+                                size=Medida.ICONO_PEQUENO, color=Color.EXITO if es_ingreso else Color.PRIMARIO),
+            ),
+            ft.Column(expand=True, spacing=0, controls=[
+                ft.Text(item["ruta"], theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(item["origen"], theme_style=ft.TextThemeStyle.BODY_SMALL,
+                        max_lines=1, overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(item["fecha_hora"], theme_style=ft.TextThemeStyle.LABEL_SMALL, color=Color.TEXTO_SUAVE),
+            ]),
+            ft.Text(soles(item["monto"], con_signo=True), theme_style=ft.TextThemeStyle.TITLE_SMALL,
+                    color=Color.EXITO if es_ingreso else Color.TEXTO),
+        ]),
     )
