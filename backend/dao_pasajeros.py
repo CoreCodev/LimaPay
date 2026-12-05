@@ -1,5 +1,7 @@
 import hashlib
+import hmac
 import logging
+import os
 import psycopg2
 from backend.config_db import db
 
@@ -7,8 +9,26 @@ logger = logging.getLogger("limapay.pasajeros")
 logger.setLevel(logging.DEBUG)
 
 
+def _derivar(texto: str, sal: bytes) -> bytes:
+    return hashlib.scrypt(texto.encode("utf-8"), salt=sal, n=2**14, r=8, p=1, dklen=32)
+
+
 def _hash(texto: str) -> str:
-    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+    """Devuelve 'scrypt$<sal_hex>$<hash_hex>' con una sal aleatoria nueva."""
+    sal = os.urandom(16)
+    derivado = _derivar(texto, sal)
+    return f"scrypt${sal.hex()}${derivado.hex()}"
+
+
+def _verificar(texto: str, guardado: str | None) -> bool:
+    try:
+        esquema, sal_hex, hash_hex = (guardado or "").split("$")
+    except ValueError:
+        return False
+    if esquema != "scrypt":
+        return False
+    derivado = _derivar(texto, bytes.fromhex(sal_hex))
+    return hmac.compare_digest(derivado.hex(), hash_hex)
 
 
 def _validar_dni(dni: str) -> bool:
@@ -21,16 +41,16 @@ class DAOPasajeros:
         if not _validar_dni(dni):
             return {"status": False, "mensaje": "DNI inválido (debe tener 8 dígitos)"}
         sql = """
-            SELECT p.id AS pasajero_id, p.nombre, p.tipo_pasajero, p.medio_pasaje_verificado,
+            SELECT p.id AS pasajero_id, p.nombre, p.tipo_pasajero, p.medio_pasaje_verificado, p.clave,
                    b.id AS billetera_id, b.umbral_alerta
             FROM Pasajeros p JOIN Billeteras b ON b.pasajero_id = p.id
-            WHERE p.dni = %s AND p.clave = %s AND b.estado_activa = TRUE LIMIT 1;
+            WHERE p.dni = %s AND b.estado_activa = TRUE LIMIT 1;
         """
         try:
             with db.obtener_cursor() as cur:
-                cur.execute(sql, (dni, _hash(clave)))
+                cur.execute(sql, (dni,))
                 fila = cur.fetchone()
-                if not fila:
+                if not fila or not _verificar(clave, fila["clave"]):
                     return {"status": False, "mensaje": "Credenciales incorrectas"}
                 logger.info(f"Login exitoso DNI={dni}")
                 return {
@@ -133,15 +153,13 @@ class DAOPasajeros:
     def restablecer_clave(self, dni: str, respuesta_seguridad: str, nueva_clave: str) -> dict:
         if not nueva_clave or len(nueva_clave) < 4:
             return {"status": False, "mensaje": "La nueva contraseña debe tener al menos 4 caracteres"}
-        sql = """
-            UPDATE Pasajeros SET clave = %s
-            WHERE dni = %s AND respuesta_seguridad = %s RETURNING id;
-        """
         try:
             with db.obtener_cursor() as cur:
-                cur.execute(sql, (_hash(nueva_clave), dni, _hash(respuesta_seguridad.strip().lower())))
-                if not cur.fetchone():
+                cur.execute("SELECT id, respuesta_seguridad FROM Pasajeros WHERE dni = %s FOR UPDATE;", (dni,))
+                fila = cur.fetchone()
+                if not fila or not _verificar(respuesta_seguridad.strip().lower(), fila["respuesta_seguridad"]):
                     return {"status": False, "mensaje": "Respuesta de seguridad incorrecta"}
+                cur.execute("UPDATE Pasajeros SET clave = %s WHERE id = %s;", (_hash(nueva_clave), fila["id"]))
                 logger.info(f"Clave restablecida para DNI={dni}")
                 return {"status": True, "mensaje": "Contraseña actualizada correctamente"}
         except Exception as e:
@@ -151,12 +169,13 @@ class DAOPasajeros:
     def cambiar_clave(self, pasajero_id: int, clave_actual: str, nueva_clave: str) -> dict:
         if not nueva_clave or len(nueva_clave) < 4:
             return {"status": False, "mensaje": "La nueva contraseña debe tener al menos 4 caracteres"}
-        sql = "UPDATE Pasajeros SET clave = %s WHERE id = %s AND clave = %s RETURNING id;"
         try:
             with db.obtener_cursor() as cur:
-                cur.execute(sql, (_hash(nueva_clave), pasajero_id, _hash(clave_actual)))
-                if not cur.fetchone():
+                cur.execute("SELECT clave FROM Pasajeros WHERE id = %s FOR UPDATE;", (pasajero_id,))
+                fila = cur.fetchone()
+                if not fila or not _verificar(clave_actual, fila["clave"]):
                     return {"status": False, "mensaje": "Contraseña actual incorrecta"}
+                cur.execute("UPDATE Pasajeros SET clave = %s WHERE id = %s;", (_hash(nueva_clave), pasajero_id))
                 return {"status": True, "mensaje": "Contraseña actualizada correctamente"}
         except Exception as e:
             logger.error(f"cambiar_clave: {type(e).__name__}: {e}")

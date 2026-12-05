@@ -15,7 +15,9 @@ import os
 LARGO_CHECKSUM = 6
 
 def _clave_secreta() -> bytes:
-    clave = os.getenv("QR_SECRET_KEY", "limapay-clave-demo-2026")
+    clave = os.getenv("QR_SECRET_KEY")
+    if not clave:
+        raise RuntimeError("Falta la variable de entorno QR_SECRET_KEY (ver .env.example)")
     return clave.encode("utf-8")
 
 def generar_codigo_qr(placa: str, ruta_id: int, estacion_id: int) -> str:
