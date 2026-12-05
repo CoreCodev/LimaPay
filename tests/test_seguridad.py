@@ -1,6 +1,6 @@
 import pytest
 
-from backend.dao_pasajeros import _hash, _verificar
+from backend.dao_pasajeros import _hash, _verificar, DAOPasajeros, DEMO_DNI
 from backend import qr_seguridad
 
 
@@ -30,3 +30,8 @@ def test_qr_firmado_y_validado(monkeypatch):
     codigo = qr_seguridad.generar_codigo_qr("a1t-001", 2, 3)
     assert qr_seguridad.validar_codigo_qr(codigo)["valido"]
     assert not qr_seguridad.validar_codigo_qr(codigo[:-1] + "0" if codigo[-1] != "0" else codigo[:-1] + "1")["valido"]
+
+
+def test_cuenta_demo_no_permite_restablecer_clave():
+    r = DAOPasajeros().restablecer_clave(DEMO_DNI, "lima", "otra1234")
+    assert r["status"] is False

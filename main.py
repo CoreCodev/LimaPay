@@ -12,6 +12,7 @@ from frontend.views.recarga_view import vista_recarga
 from frontend.views.historial_view import vista_historial
 from frontend.views.dashboard_view import vista_dashboard
 from frontend.views.perfil_view import vista_perfil
+from backend import qr_seguridad
 
 
 def main(pagina: ft.Page):
@@ -122,6 +123,7 @@ def main(pagina: ft.Page):
 
 
 if __name__ == "__main__":
+    qr_seguridad._clave_secreta()  # falla al arrancar si falta QR_SECRET_KEY, no al primer pago
     # Modo web: Render (u otro host) indica el puerto en $PORT.
     ft.run(main, assets_dir="assets", view=ft.AppView.WEB_BROWSER,
            host="0.0.0.0", port=int(os.getenv("PORT", "8550")))

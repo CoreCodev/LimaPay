@@ -8,6 +8,10 @@ from backend.config_db import db
 logger = logging.getLogger("limapay.pasajeros")
 logger.setLevel(logging.DEBUG)
 
+# Cuenta demo compartida (database/demo_seed.sql): nadie puede cambiarle la clave y dejar fuera al resto.
+DEMO_DNI = "12345678"
+DEMO_BLOQUEADA = {"status": False, "mensaje": "La cuenta demo no permite cambiar la contraseña"}
+
 
 def _derivar(texto: str, sal: bytes) -> bytes:
     return hashlib.scrypt(texto.encode("utf-8"), salt=sal, n=2**14, r=8, p=1, dklen=32)
@@ -151,6 +155,8 @@ class DAOPasajeros:
             return {"status": False, "mensaje": "Error de BD"}
 
     def restablecer_clave(self, dni: str, respuesta_seguridad: str, nueva_clave: str) -> dict:
+        if dni == DEMO_DNI:
+            return DEMO_BLOQUEADA
         if not nueva_clave or len(nueva_clave) < 4:
             return {"status": False, "mensaje": "La nueva contraseña debe tener al menos 4 caracteres"}
         try:
@@ -171,8 +177,10 @@ class DAOPasajeros:
             return {"status": False, "mensaje": "La nueva contraseña debe tener al menos 4 caracteres"}
         try:
             with db.obtener_cursor() as cur:
-                cur.execute("SELECT clave FROM Pasajeros WHERE id = %s FOR UPDATE;", (pasajero_id,))
+                cur.execute("SELECT clave, dni FROM Pasajeros WHERE id = %s FOR UPDATE;", (pasajero_id,))
                 fila = cur.fetchone()
+                if fila and fila["dni"] == DEMO_DNI:
+                    return DEMO_BLOQUEADA
                 if not fila or not _verificar(clave_actual, fila["clave"]):
                     return {"status": False, "mensaje": "Contraseña actual incorrecta"}
                 cur.execute("UPDATE Pasajeros SET clave = %s WHERE id = %s;", (_hash(nueva_clave), pasajero_id))
